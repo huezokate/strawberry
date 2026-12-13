@@ -61,14 +61,24 @@ export default function StrawberrySolitaire() {
 
   const startRound = useCallback((upgs = upgrades) => {
     const newDeck = generateDeck(upgs);
+    let peekUid = null;
     if (upgs.includes("shovel")) {
-      newDeck[Math.floor(Math.random() * newDeck.length)].flipped = true;
+      // Lucky Shovel: peek at one card for a moment, then hide it again
+      const peek = newDeck[Math.floor(Math.random() * newDeck.length)];
+      peek.flipped = true;
+      peekUid = peek.uid;
     }
     setDeck(newDeck);
     setSelected(null);
     setMessage(null);
     setFieldCleared(false);
-    setLocked(false);
+    setLocked(peekUid !== null);
+    if (peekUid !== null) {
+      setTimeout(() => {
+        setDeck(d => d.map(c => c.uid === peekUid && !c.matched ? { ...c, flipped: false } : c));
+        setLocked(false);
+      }, 1500);
+    }
   }, [upgrades]);
 
   useEffect(() => { startRound(); }, []);
@@ -79,46 +89,46 @@ export default function StrawberrySolitaire() {
   };
 
   const flipCard = (uid) => {
-    if (locked) return;
+    if (locked || phase !== PHASES.FARM) return;
     const card = deck.find(c => c.uid === uid);
     if (!card || card.flipped || card.matched) return;
 
-    setDeck(d => d.map(c => c.uid === uid ? { ...c, flipped: true } : c));
-
+    // First card of a pair: just reveal it and remember it
     if (!selected) {
+      setDeck(d => d.map(c => c.uid === uid ? { ...c, flipped: true } : c));
       setSelected(card);
+      setMessage("🔍 Now find another " + card.id + "!");
       return;
     }
 
-    if (selected.id === card.id) {
-      // MATCH — gold border both, clear selected
-      setDeck(d => d.map(c =>
-        (c.uid === uid || c.uid === selected.uid) ? { ...c, matched: true } : c
-      ));
-      const earned = card.value * 2;
-      setRoundEarnings(e => e + earned);
+    const first = selected;
+    setSelected(null);
+
+    if (first.id === card.id) {
+      // MATCH — both stay face-up with gold border
       const newDeck = deck.map(c =>
-        (c.uid === uid || c.uid === selected.uid) ? { ...c, flipped: true, matched: true } : c
+        (c.uid === uid || c.uid === first.uid) ? { ...c, flipped: true, matched: true } : c
       );
-      const allMatched = newDeck.every(c => c.matched);
-      if (allMatched) {
+      setDeck(newDeck);
+      setRoundEarnings(e => e + card.value * 2);
+      if (newDeck.every(c => c.matched)) {
         setMessage("🎉 Field cleared! Tap End Harvest.");
         setFieldCleared(true);
       } else {
         setMessage("✨ Match! Keep going!");
       }
-      setSelected(null);
     } else {
-      // NO MATCH — flip back all open unmatched cards except the selected one
+      // NO MATCH — show both briefly, then flip BOTH back so you can start fresh
+      setDeck(d => d.map(c => c.uid === uid ? { ...c, flipped: true } : c));
       setLocked(true);
-      const selectedUid = selected.uid;
+      triggerShake(uid, first.uid);
+      setMessage("❌ Not a match! Try again.");
       setTimeout(() => {
         setDeck(d => d.map(c =>
-          (!c.matched && c.flipped && c.uid !== selectedUid) ? { ...c, flipped: false } : c
+          (c.uid === uid || c.uid === first.uid) && !c.matched ? { ...c, flipped: false } : c
         ));
         setLocked(false);
       }, 900);
-      setMessage("❌ Not a match! Keep looking for " + selected.id);
     }
   };
 
@@ -211,7 +221,7 @@ export default function StrawberrySolitaire() {
             backgroundPosition: "center",
             display: "grid",
             gridTemplateColumns: "repeat(4, 1fr)",
-            gridTemplateRows: "repeat(4, 1fr)",
+            gridTemplateRows: `repeat(${Math.ceil(deck.length / 4) || 4}, 1fr)`,
             gap: "10px",
             padding: "12px",
           }}>
@@ -232,7 +242,7 @@ export default function StrawberrySolitaire() {
                     overflow: "visible",
                     cursor: faceUp ? "default" : "pointer",
                     position: "relative",
-                    background: faceUp ? "#c8813a" : "none",
+                    backgroundColor: faceUp ? "#c8813a" : "transparent",
                     backgroundImage: faceUp ? "none" : "url('/strawberry/assets/card_cover.png')",
                     backgroundSize: "cover",
                     backgroundPosition: "center",
